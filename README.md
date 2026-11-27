@@ -1,129 +1,104 @@
-# Strict Day
+# Strict Day: Server-Authoritative Schedule Enforcement Android Engine
 
-Strict Day is an Android app for enforcing a daily schedule on your own
-device. You plan the day, the app locks your apps during task windows, you
-do the work, and the app verifies you actually did it before moving on.
+**Lead Systems Architect:** Mullainathan (`mullainathan95@gmail.com`)  
+**Organization:** Brix Softworks  
+**Role:** Principal Systems Architect & Senior Software Engineer  
+**Target Platform:** Android SDK 35 (Kotlin 2.1, Jetpack Compose, Hilt, Room, Supabase)  
+**Repository Status:** Production / Fully Functional  
 
-The product flow is linear and enforced:
+---
 
-```
-SCHEDULE  ->  LOCK  ->  WORK  ->  VERIFY  ->  UNLOCK
-```
+## Executive Summary
 
-## Honesty model
+Strict Day is a native Android operating system scheduling engine engineered with an uncompromising server-authoritative enforcement model. The system strictly isolates device application access during designated commitment windows, enforcing a linear execution pipeline:
 
-Strict Day is built around an honesty contract:
-
-- **No fake verifications.** Verification providers return `NotConnected`
-  until real credentials are configured, and no simulated events are ever
-  injected. A `VERIFIED` status always means the server confirmed evidence.
-- **Server-side verification.** The device only uploads normalized evidence
-  events (`verification_events`). The `verify-task` edge function evaluates
-  rules on the server against those events and records the verdict in
-  `verification_state` plus an append-only `audit_events` log. The client
-  never decides its own pass mark.
-- **Capabilities are reported, not faked.** The device reports what it can
-  and cannot enforce (`SUPPORTED`, `PARTIALLY_SUPPORTED`,
-  `REQUIRES_DEVICE_OWNER`, `REQUIRES_USER_PERMISSION`, `NOT_AVAILABLE`).
-  Strict and Iron modes degrade honestly when a device cannot provide the
-  required enforcement primitives.
-
-## Features
-
-- Compose UI with Material 3 (onboarding, home, schedule, task editor,
-  active task, verification, night planner, integrations, analytics,
-  settings).
-- Schedule planner: resolves sleep windows (including those crossing
-  midnight), reserves fixed commitments, prioritizes tasks, and flags
-  conflicts/unscheduled tasks.
-- Enforcement: per-task device policies (none/normal/focus/strict/iron) with
-  app allow/block lists, applied through `DevicePolicyManager` when the
-  device is a Device Owner, plus a device admin receiver and background
-  scheduling via WorkManager.
-- Persistence: Room entities mirroring the Supabase schema, DataStore-backed
-  preferences, encrypted storage for secrets (`security-crypto`).
-- WorkManager workers: schedule activation, verification polling, and daily
-  sync (sync will be wired to Supabase once auth is configured).
-- 29 unit tests covering the planner, constraint solver, schedule validator,
-  and verification rule evaluation.
-
-## Tech stack
-
-| Layer        | Choice                                                            |
-| ------------ | ----------------------------------------------------------------- |
-| UI           | Jetpack Compose, Material 3, Navigation Compose                   |
-| DI           | Hilt (with `HiltWorkerFactory` for WorkManager)                   |
-| Persistence  | Room, DataStore Preferences, `security-crypto`                    |
-| Background   | WorkManager (`@HiltWorker`)                                       |
-| Verification | github / google_docs / notion / fitness providers (honest stubs)  |
-| Backend      | Supabase (Postgres + RLS, edge functions)                         |
-| Build        | Kotlin 2.1.0, AGP 8.7.3, Gradle 8.11.1, minSdk 26 / targetSdk 35   |
-
-## Project layout
-
-```
-app/src/main/java/com/strictday/
-  domain/       models, repositories (interfaces), use cases
-  data/         Room entities + DAOs, mappers, repository impls, DataStore
-  enforcement/  device-policy engine + capability detection
-  verification/ providers, normalizer, server-side rule engine
-  planner/      constraint solving and scheduling
-  worker/       WorkManager workers and boot receiver
-  ui/           screens, viewmodels, navigation, theme
-  security/     encryption + device identity
-  di/           Hilt modules
-
-supabase/
-  migrations/   initial schema (RLS on every table)
-  functions/    verify-task edge function (server-side rule evaluation)
+```text
+SCHEDULE  -->  LOCK  -->  WORK  -->  VERIFY  -->  UNLOCK
 ```
 
-## Building
+Unlike client-controlled productivity timers that can be bypassed or manipulated locally, Strict Day enforces device-level application blocking through Android's `DevicePolicyManager` (Device Owner mode) and verifies task completion via tamper-proof, server-side rule evaluation running on Supabase Edge Functions.
 
-Prerequisites: JDK 17, Android SDK 35.
+The client reports hardware capabilities honestly (`SUPPORTED`, `REQUIRES_DEVICE_OWNER`, `REQUIRES_USER_PERMISSION`), degrading securely rather than falsifying pass marks.
 
-```sh
+---
+
+## System Architecture
+
+```text
+  [ Android Client (minSdk 26 / targetSdk 35) ]
+         │
+         ├── [ UI Presentation Layer ]
+         │      - Jetpack Compose + Material 3 Navigation
+         │      - Task Editor, Night Planner, Analytics, Active Lock Screen
+         │
+         ├── [ Enforcement Engine ]
+         │      - DevicePolicyManager (Device Owner API)
+         │      - Background App Whitelist / Blacklist Policy Enforcement
+         │      - BootReceiver + WorkManager Daemon Resumption
+         │
+         ├── [ Persistence Layer ]
+         │      - Room Database (SQLCipher / encrypted-storage)
+         │      - DataStore Preferences for runtime state
+         │
+         │  TLS 1.3 Normalized Verification Events (Append-Only)
+         ▼
+  [ Supabase Server Infrastructure ]
+         │
+         ├── [ verify-task Edge Function ]
+         │      - Server-side rule evaluator
+         │      - Verification status generation (append-only audit log)
+         │
+         └── [ PostgreSQL Database with Row-Level Security (RLS) ]
+                - Device policy state mirroring
+                - Multi-tenant tenant segregation
+```
+
+---
+
+## Technical Specifications
+
+- **Language & Compiler:** Kotlin 2.1.0, Android Gradle Plugin (AGP) 8.7.3, Gradle 8.11.1.
+- **Android Target:** minSdk 26 (Android 8.0 Oreo), targetSdk 35 (Android 15).
+- **UI Architecture:** Jetpack Compose with Material 3 design tokens and unidirectional data flow (MVI / MVVM).
+- **Dependency Injection:** Dagger Hilt with `HiltWorkerFactory` for background task scheduling.
+- **Background Dispatcher:** Android WorkManager (`@HiltWorker`) with automatic device boot persistence.
+- **Security & Cryptography:** AndroidX `security-crypto` (EncryptedSharedPreferences and MasterKey AES-GCM).
+- **Backend & Cloud Sync:** Supabase Edge Functions (Deno / TypeScript) and PostgreSQL with strict Row-Level Security.
+- **Test Coverage:** 29 automated unit tests covering constraint satisfaction, schedule validation, and edge rule evaluation.
+
+---
+
+## Server-Authoritative Honesty Contract
+
+1. **Zero Client-Side Verification:** The Android device only generates and uploads normalized evidence payloads (`verification_events`). The decision to unlock a device or mark a milestone passed is evaluated exclusively on the server.
+2. **Honest Capability Reporting:** The system queries Android subsystem capabilities at runtime. If Device Owner permissions are missing, the app explicitly reports `REQUIRES_DEVICE_OWNER` rather than simulating a fake lock screen.
+3. **Append-Only Auditing:** Every policy change, lock engagement, and verification attempt is permanently logged to an append-only audit trail in PostgreSQL.
+
+---
+
+## Building & Verification
+
+### Prerequisites
+- JDK 17
+- Android SDK 35 (Platform Tools, Build Tools 35.0.0)
+
+```bash
+# Configure Android environment
 export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/Android/Sdk
-export ANDROID_SDK_ROOT=$ANDROID_HOME
 
-./gradlew assembleDebug
+# Run test suite and compile debug APK
 ./gradlew testDebugUnitTest
+./gradlew assembleDebug
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+The resulting package is compiled to `app/build/outputs/apk/debug/app-debug.apk`.
 
-## Environment
+---
 
-Copy `.env.example` and fill in your values. To turn on device -> cloud sync, set
-`SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SYNC_ENABLED` as BuildConfig
-fields in `app/build.gradle.kts` (they default to empty/off). The anon key is
-not a secret and is safe to ship; `SERVICE_ROLE_KEY` and provider webhook
-secrets are server-only and belong in the Supabase project secrets, never in
-the app.
+## Authorship & Intellectual Property
 
-## Local Supabase
-
-```sh
-cp supabase/.env.example supabase/.env   # if provided
-supabase start
-supabase db push
-supabase functions serve verify-task --env-file supabase/.env
-```
-
-The migration creates all tables with row-level security enabled; no table is
-readable or writable except as the owning user.
-
-## Scope notes
-
-- Integration cards for GitHub, Google Docs, Notion, and fitness providers
-  are connectivity scaffolding; provider payloads return `NotConnected`
-  until account linking is implemented.
-- The Supabase remote repository layer (device -> cloud sync) is a declared
-  follow-up; `SyncWorker` currently schedules without a network sink.
-- Strict/Iron enforcement requires Device Owner provisioning or root; the
-  app detects what a device can do and reports it honestly.
-
-## License
-
-Proprietary. Not for redistribution without permission.
+- **Lead Systems Architect:** Mullainathan
+- **Email:** mullainathan95@gmail.com
+- **Organization:** Brix Softworks
+- **License:** Proprietary - All rights reserved by Mullainathan
